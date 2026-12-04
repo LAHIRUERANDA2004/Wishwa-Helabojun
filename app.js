@@ -13,13 +13,13 @@ const toast = m => { const t = $("#toast"); t.textContent = m; t.classList.add("
 const S = { user: null, ready: false, perms: {}, view: "home", date: today(), items: [], rice: [], bojun: null, logs: [], rsales: [], sal: [], users: [] };
 const unsubs = {}; let charts = [], submitFn = null, bill = {}, raf = 0;
 const bg = p => p.catch(e => toast(e.message));
-const logs = () => logs().filter(l => S.items.some(i => i.id === l.itemId));
+const logs = () => S.logs.filter(l => S.items.some(i => i.id === l.itemId));
 const rsales = () => S.rsales.filter(r => S.rice.some(i => i.id === r.itemId));
 const isAdmin = () => S.user?.email === ADMIN;
 const allowed = k => isAdmin() || !!S.perms[k];
 const can = r => isAdmin() || (r.by === S.user.uid && Date.now() - r.ms < WINDOW);
 const left = r => isAdmin() ? "" : `<span class="muted">${Math.max(0, Math.ceil((WINDOW - (Date.now() - r.ms)) / 1000))}s left</span>`;
-const sub = (k, ref, cb) => { unsubs[k]?.(); unsubs[k] = onSnapshot(ref, s => { cb(s); render(); }, e => toast(e.message)); };
+const sub = (k, ref, cb) => { unsubs[k]?.(); unsubs[k] = onSnapshot(ref, s => { cb(s); render(); }, e => { toast(e.message); if (k === "me") { S.ready = true; render(); } }); };
 const list = s => s.docs.map(d => ({ id: d.id, ...d.data() }));
 const byMs = (a, b) => (a.ms || 0) - (b.ms || 0);
 
@@ -56,7 +56,8 @@ function calc() {
 
 /* ---------- views ---------- */
 function render() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; doRender(); }); }
-function doRender() {
+function doRender() { try { draw(); } catch (e) { console.error(e); $("#app").innerHTML = `<div class="card" style="color:#c8372d"><b>Error</b><br>${esc(e.message)}</div>`; } }
+function draw() {
   charts.forEach(c => c.destroy()); charts = [];
   const app = $("#app"), hb = $("#hbtn");
   if (!S.user) { hb.innerHTML = ""; app.innerHTML = `<div class="login"><h2>සාදරයෙන් පිළිගනිමු</h2><p>Continue with your Google account to open the shop app.</p>${configMissing ? `<div class="card" style="color:#c8372d;text-align:left">Firebase is not set up yet. Open <b>firebase-config.js</b> and paste your Firebase web app config.</div>` : ""}<button class="y big" style="justify-content:center" data-a="login">Sign in with Google</button></div>`; return; }
