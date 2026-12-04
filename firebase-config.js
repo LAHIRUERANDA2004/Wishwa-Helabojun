@@ -15,12 +15,13 @@ import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-aut
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT.appspot.com",
-  messagingSenderId: "YOUR_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyAcf69bqo_cCRNozUePItHYGH8joyNOlC8",
+  authDomain: "hela-bojun-b4155.firebaseapp.com",
+  projectId: "hela-bojun-b4155",
+  storageBucket: "hela-bojun-b4155.firebasestorage.app",
+  messagingSenderId: "524566653488",
+  appId: "1:524566653488:web:8c7fa971965e7a919a5bf5",
+  measurementId: "G-E1XT313V72"
 };
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
