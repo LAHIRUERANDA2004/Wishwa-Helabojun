@@ -1,6 +1,6 @@
 import { auth, db, configMissing } from "./firebase-config.js";
 import { GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { collection, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, where, orderBy, writeBatch, increment } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, where, orderBy, writeBatch, increment } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const ADMIN = "lahirueranda082@gmail.com", WINDOW = 5 * 60 * 1000, CLEANER = 600, RATE = 0.15;
 const MODS = { bojun: "හෙළ බොජුන්", shop: "සාප්පු විකුණුම්", rice: "රයිස් / කොත්තු" };
@@ -10,8 +10,11 @@ const lkr = n => "LKR " + (Math.round((+n || 0) * 100) / 100).toLocaleString("en
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 const toast = m => { const t = $("#toast"); t.textContent = m; t.classList.add("on"); setTimeout(() => t.classList.remove("on"), 2800); };
 
-const S = { user: null, perms: {}, view: "home", date: today(), items: [], rice: [], bojun: null, logs: [], rsales: [], sal: [], users: [] };
-const unsubs = {}; let charts = [], submitFn = null;
+const S = { user: null, ready: false, perms: {}, view: "home", date: today(), items: [], rice: [], bojun: null, logs: [], rsales: [], sal: [], users: [] };
+const unsubs = {}; let charts = [], submitFn = null, bill = {}, raf = 0;
+const bg = p => p.catch(e => toast(e.message));
+const logs = () => logs().filter(l => S.items.some(i => i.id === l.itemId));
+const rsales = () => S.rsales.filter(r => S.rice.some(i => i.id === r.itemId));
 const isAdmin = () => S.user?.email === ADMIN;
 const allowed = k => isAdmin() || !!S.perms[k];
 const can = r => isAdmin() || (r.by === S.user.uid && Date.now() - r.ms < WINDOW);
@@ -21,18 +24,16 @@ const list = s => s.docs.map(d => ({ id: d.id, ...d.data() }));
 const byMs = (a, b) => (a.ms || 0) - (b.ms || 0);
 
 /* ---------- auth ---------- */
-onAuthStateChanged(auth, async u => {
-  Object.values(unsubs).forEach(f => f?.()); S.user = null;
+onAuthStateChanged(auth, u => {
+  Object.values(unsubs).forEach(f => f?.()); S.user = null; S.ready = false;
   if (!u) return render();
   const ref = doc(db, "users", u.uid);
-  try {
-    if (!(await getDoc(ref)).exists()) await setDoc(ref, { email: u.email, name: u.displayName || "", perms: { bojun: false, shop: false, rice: false }, ms: Date.now() });
-  } catch (e) { toast(e.message); }
   S.user = u; S.date = today(); S.view = "home";
-  sub("me", ref, s => { S.perms = s.data()?.perms || {}; });
+  sub("me", ref, s => { S.perms = s.data()?.perms || {}; S.ready = s.exists() || !s.metadata.fromCache; });
   sub("items", query(collection(db, "shopItems"), orderBy("name")), s => S.items = list(s));
   sub("rice", query(collection(db, "riceItems"), orderBy("name")), s => S.rice = list(s));
   dateSubs();
+  getDoc(ref).then(s => s.exists() || setDoc(ref, { email: u.email, name: u.displayName || "", perms: { bojun: false, shop: false, rice: false }, ms: Date.now() })).catch(e => toast(e.message));
 });
 function dateSubs() {
   const d = S.date, w = c => query(collection(db, c), where("date", "==", d));
@@ -46,19 +47,21 @@ function dateSubs() {
 function calc() {
   const b = S.bojun, m = +b?.mallika || 0, d = +b?.darshani || 0, ex = +b?.expenses || 0;
   const cm = m * RATE, cd = d * RATE, shopIncome = cm + cd, remaining = b ? shopIncome - CLEANER - ex : 0;
-  const shopSales = S.logs.filter(l => l.type === "sale").reduce((a, l) => a + l.qty * l.price, 0);
-  const riceSales = S.rsales.reduce((a, r) => a + (r.count || 0) * r.price, 0);
+  const shopSales = logs().filter(l => l.type === "sale").reduce((a, l) => a + l.qty * l.price, 0);
+  const riceSales = rsales().reduce((a, r) => a + (r.count || 0) * r.price, 0);
   const salary = S.sal.reduce((a, r) => a + r.amount, 0);
   return { m, d, ex, cm, cd, shopIncome, remaining, shopSales, riceSales, salary,
     income: remaining + shopSales + (riceSales - salary), expense: (b ? ex : 0) + salary };
 }
 
 /* ---------- views ---------- */
-function render() {
+function render() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; doRender(); }); }
+function doRender() {
   charts.forEach(c => c.destroy()); charts = [];
   const app = $("#app"), hb = $("#hbtn");
   if (!S.user) { hb.innerHTML = ""; app.innerHTML = `<div class="login"><h2>සාදරයෙන් පිළිගනිමු</h2><p>Continue with your Google account to open the shop app.</p>${configMissing ? `<div class="card" style="color:#c8372d;text-align:left">Firebase is not set up yet. Open <b>firebase-config.js</b> and paste your Firebase web app config.</div>` : ""}<button class="y big" style="justify-content:center" data-a="login">Sign in with Google</button></div>`; return; }
   hb.innerHTML = (S.view !== "home" ? `<button data-a="home">මුල් පිටුව</button>` : "") + `<button data-a="logout">Logout</button>`;
+  if (!S.ready) { app.innerHTML = '<p class="muted">Loading…</p>'; return; }
   const v = { home, bojun, shop, rice }[S.view];
   app.innerHTML = (S.view !== "home" && S.view !== "admin" && !allowed(S.view)) ? `<div class="card">You do not have access to this section.</div>` : v();
   if (S.view === "shop" && allowed("shop")) shopChart();
@@ -92,22 +95,22 @@ function bojun() {
 }
 
 function shop() {
-  const sold = S.logs.filter(l => l.type === "sale"), total = sold.reduce((a, l) => a + l.qty * l.price, 0);
+  const sold = logs().filter(l => l.type === "sale"), total = sold.reduce((a, l) => a + l.qty * l.price, 0);
   return `${dateBar()}<div class="gap"><button class="y" data-a="stockMenu">Add Stock</button><button data-a="soldForm">විකිණුනු Items</button></div>
   <h2>Items</h2>${S.items.length ? S.items.map(i => `<div class="card ${i.stock < 5 ? "low" : ""}"><div class="row"><span>${esc(i.name)}${i.stock < 5 ? `<span class="badge">Low Stock</span>` : ""}</span><b>${lkr(i.price)}</b></div>
   <div class="row"><span>Stock</span><b>${i.stock}</b></div>${can(i) ? `<div class="gap"><button class="alt sm" data-a="itemEdit" data-id="${i.id}">Edit</button><button class="r sm" data-a="itemDel" data-id="${i.id}">Delete</button></div>${left(i)}` : ""}</div>`).join("") : `<div class="card muted">No items yet. Tap Add Stock › Add Items.</div>`}
-  <h2>${S.date} - Activity</h2>${S.logs.length ? S.logs.map(l => `<div class="card"><div class="row"><span>${l.type === "sale" ? "විකුණුම" : "Stock added"}: ${esc(l.name)} × ${l.qty}</span><b>${l.type === "sale" ? lkr(l.qty * l.price) : ""}</b></div>
+  <h2>${S.date} - Activity</h2>${logs().length ? logs().map(l => `<div class="card"><div class="row"><span>${l.type === "sale" ? "විකුණුම" : "Stock added"}: ${esc(l.name)} × ${l.qty}</span><b>${l.type === "sale" ? lkr(l.qty * l.price) : ""}</b></div>
   ${can(l) ? `<div class="gap"><button class="alt sm" data-a="logEdit" data-id="${l.id}">Edit</button><button class="r sm" data-a="logDel" data-id="${l.id}">Delete</button></div>${left(l)}` : ""}</div>`).join("") : `<div class="card muted">No activity on this date.</div>`}
   <div class="card"><h3>Total daily sales: ${lkr(total)}</h3><canvas id="ch"></canvas></div>`;
 }
 function shopChart() {
-  const names = [...new Set(S.logs.map(l => l.name))], sum = t => names.map(n => S.logs.filter(l => l.name === n && l.type === t).reduce((a, l) => a + l.qty, 0));
-  charts.push(new Chart($("#ch"), { type: "bar", data: { labels: names, datasets: [{ label: "Sold", data: sum("sale"), backgroundColor: "#1f4d3a" }, { label: "Stock added", data: sum("stock"), backgroundColor: "#f2b632" }] }, options: { responsive: true, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } }));
+  const names = [...new Set(logs().map(l => l.name))], sum = t => names.map(n => logs().filter(l => l.name === n && l.type === t).reduce((a, l) => a + l.qty, 0));
+  charts.push(new Chart($("#ch"), { type: "bar", data: { labels: names, datasets: [{ label: "Sold", data: sum("sale"), backgroundColor: "#1f4d3a" }, { label: "Stock added", data: sum("stock"), backgroundColor: "#f2b632" }] }, options: { responsive: true, animation: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } }));
 }
 
 function rice() {
   const cnt = id => S.rsales.find(r => r.itemId === id)?.count || 0, c = calc();
-  return `${dateBar()}<div class="gap"><button class="y" data-a="rNew">Add New Item</button><button data-a="salForm">දවසේ පඩි වියදම් එකතු කරන්න</button></div>
+  return `${dateBar()}<button class="big y" style="justify-content:center" data-a="newBill">New Bill</button><div class="gap"><button class="alt" data-a="rNew">Add New Item</button><button data-a="salForm">දවසේ පඩි වියදම් එකතු කරන්න</button></div>
   <div class="grid">${S.rice.map(i => `<div class="item"><button class="tap" data-a="rinc" data-id="${i.id}"><div class="n">${esc(i.name)}</div><div class="p">${lkr(i.price)}</div><div class="cnt">${cnt(i.id)}</div></button>
   <div class="ctl"><button class="alt sm" data-a="rdec" data-id="${i.id}">−</button><button class="sm" data-a="rinc" data-id="${i.id}">+</button></div>
   ${isAdmin() ? `<div class="ctl"><button class="alt sm" data-a="rEdit" data-id="${i.id}">✎</button><button class="r sm" data-a="rDel" data-id="${i.id}">✕</button></div>` : ""}</div>`).join("") || `<div class="card muted" style="grid-column:1/-1">Tap Add New Item to begin.</div>`}</div>
@@ -116,8 +119,8 @@ function rice() {
   <div class="card"><h3>Daily sold items</h3><canvas id="ch"></canvas></div>`;
 }
 function riceChart() {
-  const rows = S.rsales.filter(r => r.count > 0);
-  charts.push(new Chart($("#ch"), { type: "bar", data: { labels: rows.map(r => r.name), datasets: [{ label: "Sold", data: rows.map(r => r.count), backgroundColor: "#2d6a50" }] }, options: { responsive: true, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } }));
+  const rows = rsales().filter(r => r.count > 0);
+  charts.push(new Chart($("#ch"), { type: "bar", data: { labels: rows.map(r => r.name), datasets: [{ label: "Sold", data: rows.map(r => r.count), backgroundColor: "#2d6a50" }] }, options: { responsive: true, animation: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } }));
 }
 
 
@@ -128,7 +131,7 @@ const field = (n, l, v = "", t = "number") => `<label>${l}</label><input name="$
 const form = (inner, btn = "Save") => `<form id="mf">${inner}<div class="gap"><button type="submit">${btn}</button></div></form>`;
 document.addEventListener("submit", async e => {
   e.preventDefault(); if (!submitFn) return;
-  const f = Object.fromEntries(new FormData(e.target)); try { await submitFn(f); close(); } catch (er) { toast(er.message); }
+  const f = Object.fromEntries(new FormData(e.target)); try { const p = Promise.resolve(submitFn(f)); await Promise.race([p, new Promise(r => setTimeout(r, 30))]); close(); p.catch(er => toast(er.message)); } catch (er) { toast(er.message); }
 });
 
 /* ---------- actions ---------- */
@@ -154,7 +157,7 @@ const A = {
     await b.commit(); }),
   itemEdit: el => { const i = find(S.items, el.dataset.id); modal("Edit item", form(field("name", "Name", i.name, "text") + field("price", "Price (LKR)", i.price) + field("stock", "Stock Quantity", i.stock)),
     f => updateDoc(doc(db, "shopItems", i.id), { name: f.name.trim(), price: +f.price, stock: +f.stock })); },
-  itemDel: async el => { if (confirm("Delete this item?")) await deleteDoc(doc(db, "shopItems", el.dataset.id)); },
+  itemDel: el => { if (confirm("Delete this item and its sales records?")) { bg(deleteDoc(doc(db, "shopItems", el.dataset.id))); bg(purge("shopLogs", el.dataset.id)); } },
   soldForm: () => S.items.length ? modal("විකිණුනු Items", form(S.items.map(i => `<label>${esc(i.name)} - ${lkr(i.price)} (stock ${i.stock})</label><input name="q_${i.id}" type="number" min="0" max="${i.stock}" inputmode="numeric" value="0">`).join(""), "Record sale"), async f => {
     const b = writeBatch(db); let n = 0;
     for (const i of S.items) { const q = +f["q_" + i.id] || 0; if (q <= 0) continue; if (q > i.stock) throw new Error(`Not enough stock: ${i.name}`); n++;
@@ -169,7 +172,14 @@ const A = {
     const b = writeBatch(db); b.delete(doc(db, "shopLogs", l.id)); if (find(S.items, l.itemId)) b.update(doc(db, "shopItems", l.itemId), { stock: increment(l.type === "sale" ? l.qty : -l.qty) }); await b.commit(); },
   rNew: () => modal("Add New Item", form(field("name", "Item name", "", "text") + field("price", "Price (LKR)")), f => addDoc(collection(db, "riceItems"), { name: f.name.trim(), price: +f.price, ...stamp() })),
   rEdit: el => { const i = find(S.rice, el.dataset.id); modal("Edit item", form(field("name", "Item name", i.name, "text") + field("price", "Price (LKR)", i.price)), f => updateDoc(doc(db, "riceItems", i.id), { name: f.name.trim(), price: +f.price })); },
-  rDel: async el => { if (confirm("Delete this item?")) await deleteDoc(doc(db, "riceItems", el.dataset.id)); },
+  rDel: el => { if (confirm("Delete this item and its sales records?")) { bg(deleteDoc(doc(db, "riceItems", el.dataset.id))); bg(purge("riceSales", el.dataset.id)); } },
+  newBill: () => { if (!S.rice.length) return toast("Add items first"); bill = {};
+    modal("New Bill · " + S.date, `<form id="mf">${S.rice.map(i => `<div class="row" style="align-items:center"><span>${esc(i.name)}<br><span class="muted">${lkr(i.price)}</span></span><span class="ctl" style="margin:0;align-items:center;gap:10px"><button type="button" class="alt sm" data-a="bq" data-id="${i.id}" data-d="-1">−</button><b id="q_${i.id}" style="min-width:26px;text-align:center">0</b><button type="button" class="sm" data-a="bq" data-id="${i.id}" data-d="1">+</button></span></div>`).join("")}
+    <div class="row"><span><b>Total bill</b></span><b id="bt" style="font-size:22px">${lkr(0)}</b></div><div class="gap"><button type="submit">Save bill</button></div></form>`,
+      () => { const t = S.rice.filter(i => bill[i.id] > 0); if (!t.length) throw new Error("Add at least one item"); const b = writeBatch(db);
+        t.forEach(i => b.set(doc(db, "riceSales", `${S.date}_${i.id}`), { date: S.date, itemId: i.id, name: i.name, price: i.price, count: increment(bill[i.id]) }, { merge: true }));
+        bg(b.commit()); toast("Bill saved: " + lkr(t.reduce((a, i) => a + bill[i.id] * i.price, 0))); }); },
+  bq: el => { const id = el.dataset.id; bill[id] = Math.max(0, (bill[id] || 0) + +el.dataset.d); $("#q_" + id).textContent = bill[id]; $("#bt").textContent = lkr(S.rice.reduce((a, i) => a + (bill[i.id] || 0) * i.price, 0)); },
   rinc: el => rcount(el.dataset.id, 1), rdec: el => rcount(el.dataset.id, -1),
   salForm: () => modal("දවසේ පඩි වියදම් එකතු කරන්න", form(field("amount", "පඩි මුදල (LKR)")), f => addDoc(collection(db, "riceSalary"), { date: S.date, amount: +f.amount, ...stamp() })),
   salDel: async el => { if (confirm("Delete?")) await deleteDoc(doc(db, "riceSalary", el.dataset.id)); }
@@ -178,6 +188,7 @@ async function rcount(id, d) {
   const i = find(S.rice, id), cur = S.rsales.find(r => r.itemId === id)?.count || 0; if (d < 0 && cur <= 0) return;
   await setDoc(doc(db, "riceSales", `${S.date}_${id}`), { date: S.date, itemId: id, name: i.name, price: i.price, count: increment(d) }, { merge: true });
 }
+async function purge(col, itemId) { const s = await getDocs(query(collection(db, col), where("itemId", "==", itemId))); const b = writeBatch(db); s.docs.forEach(d => b.delete(d.ref)); return b.commit(); }
 document.addEventListener("click", e => { const el = e.target.closest("[data-a]"); if (el) A[el.dataset.a]?.(el)?.catch?.(er => toast(er.message)); });
 document.addEventListener("change", e => {
   if (e.target.id === "dt" && e.target.value) { S.date = e.target.value; dateSubs(); }
