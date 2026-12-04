@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="si">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Hela Bojun - Wishwa Helabojun</title>
+<meta name="theme-color" content="#1f4d3a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hela Bojun">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='36' fill='%231f4d3a'/%3E%3Ctext x='96' y='88' font-size='46' font-weight='700' fill='%23f2b632' text-anchor='middle' font-family='Georgia,serif'%3EHela%3C/text%3E%3Ctext x='96' y='138' font-size='46' font-weight='700' fill='%23ffffff' text-anchor='middle' font-family='Georgia,serif'%3EBojun%3C/text%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='36' fill='%231f4d3a'/%3E%3Ctext x='96' y='88' font-size='46' font-weight='700' fill='%23f2b632' text-anchor='middle' font-family='Georgia,serif'%3EHela%3C/text%3E%3Ctext x='96' y='138' font-size='46' font-weight='700' fill='%23ffffff' text-anchor='middle' font-family='Georgia,serif'%3EBojun%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Sinhala:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<header><div><div class="logo">Hela Bojun</div><div class="sub">Wishwa Helabojun</div></div><div id="hbtn"></div></header>
+<main id="app"><p class="muted" id="boot">Loading…</p></main>
+<div id="modal" class="modal" hidden><div class="sheet"><div class="mh"><b id="mt"></b><button class="x" data-a="close">✕</button></div><div id="mb"></div></div></div>
+<div id="toast"></div>
+<script>
+(function(){function show(m){var a=document.getElementById('app');if(a&&document.getElementById('boot'))a.innerHTML='<div class="card" style="color:#c8372d"><b>App could not start</b><br>'+m+'</div>'}
+if(location.protocol==='file:')show('Open this app through a web server (https:// or http://localhost), not by double-clicking the file. Browsers block ES modules on file://.');
+window.addEventListener('error',function(e){show(e.message||'Script error')});
+window.addEventListener('unhandledrejection',function(e){show(String(e.reason&&e.reason.message||e.reason))});
+window.__bootFail=function(){show('A script failed to load. Check your internet connection and that all files (app.js, firebase-config.js) are in the same folder.')}})();
+</script>
+<script type="module" src="app.js" onerror="__bootFail()"></script>
+</body>
+</html>
